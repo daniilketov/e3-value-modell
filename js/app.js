@@ -1,4 +1,4 @@
-import { names, model, isBox, sides, get, edgeById, children, interfaceOf, portsFor, addInterfacePort, blank, validate, loadModel, setModel, storeModel } from './model.js';
+import { names, model, isBox, isOperator, sides, get, edgeById, children, interfaceOf, portsFor, addInterfacePort, blank, validate, loadModel, setModel, storeModel } from './model.js';
 import { createDiagram } from './diagram.js';
 import { bindInteractions, instructions, placementTools } from './interactions.js';
 
@@ -21,6 +21,8 @@ const icons = {
   activity:'<rect x="2" y="5" width="16" height="10" rx="4"/>',
   interface:'<rect x="5" y="2" width="10" height="16" rx="4"/><path d="m7 6 4 2-4 2zm6 5-4 2 4 2z"/>',
   exchange:'<path d="M2 10h16m-4-4 4 4-4 4"/>',
+  and:'<path d="M2 10h6m4-6h6m-6 12h6"/><rect x="8" y="2" width="4" height="16" fill="currentColor"/>',
+  or:'<path d="M2 10h7m0 0 9-7m-9 7 9 7"/><circle cx="2" cy="10" r="1"/><circle cx="18" cy="3" r="1"/><circle cx="18" cy="17" r="1"/>',
   start:'<circle cx="10" cy="10" r="4" fill="currentColor"/>',
   stop:'<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3" fill="currentColor"/>',
   connect:'<path d="M3 10h14" stroke-dasharray="1 3"/><circle cx="2" cy="10" r="1"/><circle cx="18" cy="10" r="1"/>',
@@ -226,6 +228,23 @@ function renderProperties() {
     }
     if (node.type === 'composite') container.append(hint('Place partner Actors inside this box. Attach the shared Value Interface to its border.'));
   }
+  if (isOperator(node)) {
+    container.append(field('Orientation',node.orientation ?? 'right',value => setProperty(node,'orientation',value),
+      {choices:sides.map(side => [side,side[0].toUpperCase()+side.slice(1)])}));
+    const stepper = document.createElement('div');
+    stepper.className = 'port-stepper';
+    const label = document.createElement('span');
+    const count = node.branches ?? 2;
+    label.textContent = 'Branches ('+count+')';
+    const minus = button('−',() => setProperty(node,'branches',count-1));
+    const plus = button('+',() => setProperty(node,'branches',count+1));
+    minus.setAttribute('aria-label','Remove branch');
+    plus.setAttribute('aria-label','Add branch');
+    minus.disabled = count <= 2;
+    plus.disabled = count >= 8;
+    stepper.append(label,minus,plus);
+    container.append(stepper);
+  }
   if (node?.type === 'interface') {
     container.append(field('Side',node.side,value => setProperty(node,'side',value),{choices:sides.map(side => [side,side[0].toUpperCase()+side.slice(1)])}));
     const list = document.createElement('div');
@@ -284,7 +303,7 @@ function render({redraw = true} = {}) {
 const sections = [
   ['Participants',['actor','market','composite','activity']],
   ['Value exchange',['interface','exchange']],
-  ['Value scenario',['start','stop','connect']]
+  ['Value scenario',['start','stop','and','or','connect']]
 ];
 for (const [label,tools] of sections) {
   const section = document.createElement('div');

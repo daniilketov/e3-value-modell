@@ -2,11 +2,12 @@ const storageKey = 'e3-value-model-v1';
 const names = {
   actor:'Actor', market:'Market Segment', composite:'Composite Actor', activity:'Value Activity',
   interface:'Value Interface', offering:'Value Offering', port:'Value Port', exchange:'Value Exchange', relay:'Port Connection',
-  start:'Start Stimulus', stop:'Stop Stimulus', connect:'Connect Element'
+  start:'Start Stimulus', stop:'Stop Stimulus', and:'AND', or:'OR', connect:'Connect Element'
 };
 const isActor = node => ['actor','market','composite'].includes(node?.type);
 const isBox = node => isActor(node) || node?.type === 'activity';
 const sides = ['left','right','top','bottom'];
+const isOperator = node => ['and','or'].includes(node?.type);
 const isStimulus = node => ['start','stop'].includes(node?.type);
 const get = id => model.nodes.find(node => node.id === id);
 const edgeById = id => model.edges.find(edge => edge.id === id);
@@ -81,12 +82,14 @@ function validate(data) {
     ids.add(item.id);
   }
   for (const node of data.nodes) {
-    if (!['actor','market','composite','activity','interface','offering','port','start','stop'].includes(node.type)) throw Error('Unknown model element.');
-    if ((isBox(node) || isStimulus(node)) && ![node.x,node.y].every(Number.isFinite)) throw Error('Invalid element position.');
+    if (!['actor','market','composite','activity','interface','offering','port','start','stop','and','or'].includes(node.type)) throw Error('Unknown model element.');
+    if ((isBox(node) || isStimulus(node) || isOperator(node)) && ![node.x,node.y].every(Number.isFinite)) throw Error('Invalid element position.');
     if (isBox(node) && (![node.w,node.h].every(Number.isFinite) || node.w < 100 || node.h < 75)) throw Error('Invalid element size.');
     if (node.type === 'interface' && (!sides.includes(node.side) || !Number.isFinite(node.offset) || node.offset < 0 || node.offset > 1)) throw Error('Invalid Value Interface.');
-    if ((isStimulus(node) || node.type === 'interface') && node.size !== undefined
+    if ((isStimulus(node) || isOperator(node) || node.type === 'interface') && node.size !== undefined
         && (!Number.isFinite(node.size) || node.size < .5 || node.size > 4)) throw Error('Invalid symbol size.');
+    if (isOperator(node) && (!['right','bottom','left','top'].includes(node.orientation ?? 'right')
+        || !Number.isInteger(node.branches ?? 2) || (node.branches ?? 2) < 2 || (node.branches ?? 2) > 8)) throw Error('Invalid operator geometry.');
     if (node.type === 'offering' && !['in','out'].includes(node.direction)) throw Error('Invalid Value Offering direction.');
     if (node.name !== undefined && typeof node.name !== 'string') throw Error('Invalid element name.');
     nodes.set(node.id,node);
@@ -129,7 +132,7 @@ function validate(data) {
     return id;
   }
   for (const node of nodes.values()) {
-    if (node.type === 'interface' || isStimulus(node)) delete node.name;
+    if (node.type === 'interface' || isStimulus(node) || isOperator(node)) delete node.name;
     if (node.type !== 'interface') continue;
     for (const direction of ['in','out']) {
       if (!populatedDirections.has(JSON.stringify([node.id,direction]))) addInterfacePort(data.nodes,node,direction,nextId);
@@ -141,7 +144,7 @@ function validate(data) {
 function allowedParent(type,parent) {
   if (['actor','market','composite'].includes(type)) return !parent || parent.type === 'composite';
   if (type === 'activity') return isActor(parent);
-  if (type === 'interface') return isBox(parent);
+  if (type === 'interface' || isOperator({type})) return isBox(parent);
   if (type === 'offering') return parent?.type === 'interface';
   if (type === 'port') return parent?.type === 'offering';
   return isStimulus({type}) && parent?.type === 'activity';
@@ -174,6 +177,12 @@ function validLink(type,from,to,lookup = get,{allowLegacyStimulusLinks = false} 
       && interfaceOf(from,lookup)?.id !== interfaceOf(to,lookup)?.id;
   }
   if (type !== 'connect') return false;
+  if (isOperator(from) || isOperator(to)) {
+    const other = isOperator(from) ? to : from;
+    return from.parent === to.parent && isBox(lookup(from.parent))
+      && (isOperator(other) || other.type === 'interface'
+        || (isStimulus(other) && lookup(from.parent)?.type === 'activity'));
+  }
   if (from.type === 'interface' && to.type === 'interface') return true;
   const stimulus = isStimulus(from) ? from : to;
   const iface = stimulus === from ? to : from;
@@ -184,4 +193,4 @@ function validLink(type,from,to,lookup = get,{allowLegacyStimulusLinks = false} 
 }
 
 
-export { names, isActor, isBox, isStimulus, sides, model, get, edgeById, children, uid, blank, portsFor, addInterfacePort, validate, allowedParent, activityHasStimulus, interfaceOf, isActivityActorPair, validLink, loadModel, setModel, storeModel };
+export { names, isActor, isBox, isStimulus, isOperator, sides, model, get, edgeById, children, uid, blank, portsFor, addInterfacePort, validate, allowedParent, activityHasStimulus, interfaceOf, isActivityActorPair, validLink, loadModel, setModel, storeModel };

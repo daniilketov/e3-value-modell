@@ -1,4 +1,4 @@
-import { names, model, isActor, isBox, isStimulus, get, children, interfaceOf } from './model.js';
+import { names, model, isActor, isBox, isStimulus, isOperator, get, children, interfaceOf } from './model.js';
 
 const interfaceHalfWidth = 12;
 const portSpacing = 30;
@@ -37,6 +37,21 @@ function interfaceHeight(count) {
   return Math.max(30,(count-1)*portSpacing+30);
 }
 const stimulusRadius = node => node.type === 'stop' ? 10 : 7;
+
+const operatorAngles = {right:0,bottom:90,left:180,top:270};
+function operatorPoints(node) {
+  const count = node.branches ?? 2;
+  const points = [{x:-18,y:0}];
+  for (let i=0;i<count;i++) points.push({x:18,y:(i-(count-1)/2)*24});
+  return points;
+}
+function operatorPosition(node,point) {
+  const angle = operatorAngles[node.orientation ?? 'right']*Math.PI/180;
+  const center = position(node);
+  const size = symbolScale(node);
+  return {x:center.x+(point.x*Math.cos(angle)-point.y*Math.sin(angle))*size,
+    y:center.y+(point.x*Math.sin(angle)+point.y*Math.cos(angle))*size};
+}
 
 function createDiagram(diagram, view, counts, empty, grid, zoom) {
   const world = diagram.querySelector('#world');
@@ -105,7 +120,32 @@ function createDiagram(diagram, view, counts, empty, grid, zoom) {
     g.append(S('title',{},names[node.type]));
     world.append(g);
   }
-  function connectPosition(node) {
+  function drawOperator(node) {
+    const center = position(node);
+    const points = operatorPoints(node);
+    const branches = points.slice(1);
+    const g = group(node,'element');
+    g.setAttribute('transform','translate('+center.x+' '+center.y+') rotate('+operatorAngles[node.orientation ?? 'right']+') scale('+symbolScale(node)+')');
+    const height = branches.at(-1).y-branches[0].y;
+    g.append(S('rect',{x:-23,y:branches[0].y-7,width:46,height:height+14,fill:'transparent'}),S('title',{},names[node.type]));
+    if (node.type === 'and') {
+      g.append(S('rect',{x:-3,y:branches[0].y-3,width:6,height:height+6,fill:'#315c4a',stroke:'#315c4a',class:'symbol'}),
+        S('path',{d:'M -18 0 H -3',stroke:'#315c4a',fill:'none',class:'symbol'}));
+      for (const point of branches) g.append(S('path',{d:'M 3 '+point.y+' H 18',stroke:'#315c4a',fill:'none',class:'symbol'}));
+    } else {
+      g.append(S('path',{d:'M -18 0 H 0',stroke:'#315c4a',fill:'none',class:'symbol'}));
+      for (const point of branches) g.append(S('path',{d:'M 0 0 L 18 '+point.y,stroke:'#315c4a',fill:'none',class:'symbol'}));
+    }
+    for (const point of points) g.append(S('circle',{cx:point.x,cy:point.y,r:3,fill:'#315c4a',stroke:'#315c4a',class:'symbol'}));
+    world.append(g);
+  }
+
+  function connectPosition(node,other) {
+    if (isOperator(node)) {
+      const target = position(other);
+      return operatorPoints(node).map(point => operatorPosition(node,point))
+        .sort((a,b) => Math.hypot(a.x-target.x,a.y-target.y)-Math.hypot(b.x-target.x,b.y-target.y))[0];
+    }
     const point = position(node);
     if (node.type !== 'interface') return point;
     const normal = normals[node.side];
@@ -117,8 +157,8 @@ function createDiagram(diagram, view, counts, empty, grid, zoom) {
     const from = get(edge.from);
     const to = get(edge.to);
     const endpoint = edge.type === 'connect' ? connectPosition : position;
-    const a = endpoint(from);
-    const b = endpoint(to);
+    const a = endpoint(from,to);
+    const b = endpoint(to,from);
     const g = group(edge,'pick');
     let path = 'M '+a.x+' '+a.y+' L '+b.x+' '+b.y;
     let labelX = (a.x+b.x)/2;
@@ -166,6 +206,7 @@ function createDiagram(diagram, view, counts, empty, grid, zoom) {
     for (const node of model.nodes) {
       if (node.type === 'interface') drawInterface(node);
       if (isStimulus(node)) drawStimulus(node);
+      if (isOperator(node)) drawOperator(node);
     }
     cameraView();
     empty.hidden = model.nodes.length > 0 || view.mode !== 'select';
@@ -174,7 +215,7 @@ function createDiagram(diagram, view, counts, empty, grid, zoom) {
     counts.textContent = actors+' '+(actors === 1 ? 'actor' : 'actors')+' · '+exchanges+' '+(exchanges === 1 ? 'exchange' : 'exchanges');
   }
   function fit() {
-    const points = model.nodes.filter(node => isBox(node) || isStimulus(node)).map(node => ({...position(node),w:node.w||10,h:node.h||25}));
+    const points = model.nodes.filter(node => isBox(node) || isStimulus(node) || isOperator(node)).map(node => ({...position(node),w:node.w||10,h:node.h||25}));
     if (!points.length) {
       camera = {x:0,y:0,scale:1};
     } else {

@@ -1,8 +1,8 @@
-import { names, model, isBox, isStimulus, sides, get, children, uid, addInterfacePort, allowedParent, activityHasStimulus, interfaceOf, isActivityActorPair, validLink } from './model.js';
+import { names, model, isBox, isStimulus, isOperator, sides, get, children, uid, addInterfacePort, allowedParent, activityHasStimulus, interfaceOf, isActivityActorPair, validLink } from './model.js';
 import { position, portLayout, interfaceHeight, stimulusRadius, symbolScale, horizontal, clamp } from './diagram.js';
 
 const snap = n => Math.round(n / 10) * 10;
-const placementTools = ['actor','market','composite','activity','interface','start','stop'];
+const placementTools = ['actor','market','composite','activity','interface','start','stop','and','or'];
 const instructions = {
   select:'Drag the middle to move or an edge to resize.',
   actor:'Click the canvas or inside a Composite Actor.',
@@ -13,7 +13,9 @@ const instructions = {
   start:'Click inside the Value Activity where the scenario starts.',
   stop:'Click inside the Value Activity where the scenario ends.',
   exchange:'Click a Value Port.',
-  connect:'Click a Stimulus or Value Interface.'
+  and:'Click inside a participant or Value Activity to place an AND operator.',
+  or:'Click inside a participant or Value Activity to place an OR operator.',
+  connect:'Click a Stimulus, Value Interface, AND, or OR operator.'
 };
 
 function bindInteractions(diagram, stage, canvas, view, { change, record, notice, render, select, rename }) {
@@ -87,9 +89,9 @@ function bindInteractions(diagram, stage, canvas, view, { change, record, notice
   }
   function resizeBox(drag,dx,dy,parent) {
     const {node,edges,baseX,baseY,baseW,baseH} = drag;
-    const items = children(node.id).filter(child => isBox(child) || isStimulus(child));
+    const items = children(node.id).filter(child => isBox(child) || isStimulus(child) || isOperator(child));
     const childBounds = (child,axis) => {
-      const size = isBox(child) ? (axis === 'x' ? child.w : child.h) : stimulusRadius(child)*symbolScale(child);
+      const size = isBox(child) ? (axis === 'x' ? child.w : child.h) : (isOperator(child) ? 24 : stimulusRadius(child)*symbolScale(child));
       return child[axis]+size;
     };
     const minW = Math.min(baseW,Math.max(100,...items.map(child => childBounds(child,'x')+8)));
@@ -112,6 +114,7 @@ function bindInteractions(diagram, stage, canvas, view, { change, record, notice
     let parent;
     if (type === 'activity') parent = clickedBox?.type === 'activity' ? get(clickedBox.parent) : clickedBox;
     else if (type === 'interface') parent = clickedBox || boxAt(point,() => true);
+    else if (isOperator(node)) parent = clickedBox || boxAt(point,() => true);
     else if (isStimulus(node)) parent = boxAt(point,box => box.type === 'activity');
     else parent = boxAt(point,box => box.type === 'composite');
 
@@ -129,6 +132,11 @@ function bindInteractions(diagram, stage, canvas, view, { change, record, notice
     const y = point.y-origin.y;
     if (type === 'interface') {
       Object.assign(node,interfaceAnchor(parent,point));
+    } else if (isOperator(node)) {
+      node.x = clamp(snap(x),24,Math.max(24,parent.w-24));
+      node.y = clamp(snap(y),35,Math.max(35,parent.h-24));
+      node.orientation = 'right';
+      node.branches = 2;
     } else if (isStimulus(node)) {
       placeStimulus(node,parent,x,y);
     } else {
@@ -156,13 +164,13 @@ function bindInteractions(diagram, stage, canvas, view, { change, record, notice
     if (!view.source) {
       const acceptable = view.mode === 'exchange'
         ? target?.type === 'port'
-        : target?.type === 'interface' || isStimulus(target);
+        : target?.type === 'interface' || isStimulus(target) || isOperator(target);
       if (!acceptable) {
         notice(instructions[view.mode],true);
         return;
       }
       view.source = target.id;
-      notice(view.mode === 'exchange' ? 'Click the second Value Port.' : 'Click the other Stimulus or Value Interface.');
+      notice(view.mode === 'exchange' ? 'Click the second Value Port.' : 'Click the other scenario element.');
       render();
       return;
     }
@@ -182,7 +190,7 @@ function bindInteractions(diagram, stage, canvas, view, { change, record, notice
       const messages = {
         exchange:'Choose an opposite-direction port on a different Value Interface.',
         relay:'Choose two incoming ports or two outgoing ports to connect the activity to its actor.',
-        connect:'Connect two Value Interfaces, or connect a stimulus to a Value Interface on its own Value Activity.'
+        connect:'Connect scenario elements within the same Value Activity or participant. Stimuli stay within their Value Activity.'
       };
       notice(messages[type],true);
       return;
@@ -298,7 +306,11 @@ function bindInteractions(diagram, stage, canvas, view, { change, record, notice
     } else {
       const x = snap(drag.baseX+dx/canvas.camera.scale);
       const y = snap(drag.baseY+dy/canvas.camera.scale);
-      if (isStimulus(node)) {
+      if (isOperator(node)) {
+        const extent = Math.max(24,((node.branches ?? 2)-1)*12+7);
+        node.x = clamp(x,24,Math.max(24,parent.w-24));
+        node.y = clamp(y,extent,Math.max(extent,parent.h-extent));
+      } else if (isStimulus(node)) {
         placeStimulus(node,parent,x,y);
       } else {
         node.x = parent ? clamp(x,8,Math.max(8,parent.w-node.w-8)) : x;
